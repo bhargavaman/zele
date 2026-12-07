@@ -317,6 +317,7 @@ zele mail forward <thread-id>                     # forward a thread
 zele mail watch                                   # wait for the next new email
 zele mail watch --filter "is:unread from:alice"   # wait for a specific email
 zele mail watch --timeout 300                     # wait up to 5 minutes
+zele mail watch --folder inbox --folder spam      # watch several folders at once
 ```
 
 Every command that takes a thread ID also takes the link from Gmail's address bar, and the draft commands take an open draft's link.
@@ -339,7 +340,7 @@ Use `mail send --thread-id` when you want full control over recipients and subje
 zele mail send --thread-id <thread-id> --to paul@acme.com --cc dana@acme.com --body "…"
 ```
 
-`mail watch` blocks until the first **new** email matching the filter arrives, prints it with the `elapsed` wait time, and exits 0. Exit 1 means timeout, auth error or another failure; stderr says which. Poll errors are retried and a heartbeat prints every minute, so waiting days (`--timeout 259200`) is fine.
+`mail watch` blocks until the first **new** email matching the filter arrives, prints it with the `elapsed` wait time, and exits 0. Exit 1 means timeout, auth error or another failure; stderr says which. Poll errors are retried and a heartbeat prints every minute, so waiting days (`--timeout 259200`) is fine. It watches **Inbox** by default; repeat `--folder` to watch several folders (e.g. `--folder inbox --folder spam`), and the printed `folder` field says where the match arrived.
 
 **Check existing replies first.** Watch only sees mail that arrives after it starts. `mail send` and `mail reply` print the watch command to run next:
 

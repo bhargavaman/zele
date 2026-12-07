@@ -73,7 +73,10 @@ zele mail read <thread_id> --account me@example.com
 5. **Google-only features** (labels, Gmail filters, full profile) fail on IMAP accounts with a clear error. Calendar commands also work for iCloud accounts connected with `zele login icloud`. Check the `calendar` capability in `zele whoami`, not just the account type. With several iCloud calendars, pass an ID from `cal list` with `--calendar`, or use `cal events --all`.
 6. **Headless Google login** requires a tmux wrapper because `zele login` is interactive. See the README "Remote / headless login" section for the exact pattern.
     - To log in with the user's own Google OAuth client, set `ZELE_CLIENT_ID` and `ZELE_CLIENT_SECRET` before `zele login`, and keep them set for every later zele command. Web application clients need `http://localhost:8089` as a redirect URI. Never print the secret.
-7. **Wait for expected emails with `zele mail watch`**, not `sleep`. For replies, follow the reply follow-up section above. For verification codes, check they did not already arrive, then: `zele mail watch --filter 'subject:verification' --timeout 300`.
+7. **Wait for expected emails with `zele mail watch`**, not `sleep`. For replies, follow the reply follow-up section above. For verification codes, check they did not already arrive, then: `zele mail watch --filter 'subject:verification' --timeout 300`. Codes and first replies from new senders often land in spam: repeat `--folder` to watch several folders at once. The output `folder` field says where the match arrived. Own-domain (Cloudflare) accounts have no spam folder.
+   ```bash
+   zele mail watch --folder inbox --folder spam --filter 'subject:verification' --timeout 300
+   ```
 8. **Check reply recipients before sending** with `zele mail reply <thread-id> --dry-run`. Recipients are inferred from the thread, not from the sender of the last message, so a thread whose last message you sent still replies to the other person. If a reply would only reach the account's own address, zele refuses to send:
    ```bash
    # see to / cc / subject / In-Reply-To without sending

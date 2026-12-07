@@ -4,10 +4,10 @@
 // wait for a reply, then read the match to validate it.
 // Only emails that arrive after the command starts can match.
 //
-// Multi-account: watches all accounts concurrently, first match from any
-// account triggers exit.
+// Multi-account and multi-folder: one watcher per (account, folder) pair, all
+// concurrent; the first match from any of them triggers exit.
 //
-// Concurrency design: Promise.race over per-account generator consumers
+// Concurrency design: Promise.race over per-watcher generator consumers
 // and an optional timeout promise. When any task resolves first the abort
 // signal fires, which makes watchInbox's abortableSleep resolve immediately
 // so generators exit their while loop cleanly. We then call gen.return()
@@ -36,7 +36,7 @@ export function registerWatchCommands(cli: ZeleCli) {
         'Example: zele mail watch --account me@example.com --filter "from:bob@example.com" --timeout 259200',
     )
     .option('--interval [interval]', z.string().describe('Poll interval in seconds (default: 15)'))
-    .option('--folder [folder]', z.string().describe('Folder to watch (default: inbox)'))
+    .option('--folder <folder>', z.array(z.string()).describe('Folder to watch (default: inbox). Repeatable: --folder inbox --folder spam'))
     .option('--filter [filter]', z.string().describe('Provider filter. Google supports from:, to:, subject: and other Gmail operators. Cloudflare supports from:, to:, subject:, deliveredto: and plain words as substrings of indexed fields. See https://support.google.com/mail/answer/7190'))
     .option('--timeout [timeout]', z.string().describe('Max seconds to wait before exiting with code 1 (default: no timeout). Waiting days is fine, e.g. 259200 = 3 days'))
     .action(async (options, ctx) => {
@@ -58,7 +58,7 @@ export function registerWatchCommands(cli: ZeleCli) {
         out.exit(1)
       }
 
-      const folder = options.folder ?? 'inbox'
+      const folders = [...new Set(options.folder?.length ? options.folder : ['inbox'])]
       const clients = await getClients(options.account)
 
       // Clean exit on SIGINT
@@ -68,7 +68,7 @@ export function registerWatchCommands(cli: ZeleCli) {
       })
 
       const timeoutStr = timeout ? `, timeout ${timeout}s` : ''
-      out.hint(`Watching ${folder} every ${interval}s${timeoutStr} (Ctrl+C to stop)`)
+      out.hint(`Watching ${folders.join(', ')} every ${interval}s${timeoutStr} (Ctrl+C to stop)`)
 
       const startedAt = Date.now()
       const elapsed = () => formatElapsed(Date.now() - startedAt)
@@ -78,22 +78,26 @@ export function registerWatchCommands(cli: ZeleCli) {
 
       const abort = new AbortController()
 
-      const generators = clients.map(({ client }) =>
-        client.watchInbox({
+      const watchers = clients.flatMap(({ client }) =>
+        folders.map((folder) => ({
           folder,
-          intervalMs: interval * 1000,
-          query: options.filter,
-          signal: abort.signal,
-        }),
+          gen: client.watchInbox({
+            folder,
+            intervalMs: interval * 1000,
+            query: options.filter,
+            signal: abort.signal,
+          }),
+        })),
       )
+      const generators = watchers.map((w) => w.gen)
 
       // Each watcher consumes its generator until the first event, then
       // returns it. If the generator ends without yielding (shouldn't happen
       // normally since watchInbox loops forever until aborted), returns null.
-      const watchTasks = generators.map(async (gen) => {
+      const watchTasks = watchers.map(async ({ folder, gen }) => {
         try {
           for await (const event of gen) {
-            return { type: 'match' as const, event }
+            return { type: 'match' as const, event, folder }
           }
           return { type: 'closed' as const }
         } catch (error) {
@@ -115,7 +119,7 @@ export function registerWatchCommands(cli: ZeleCli) {
 
       switch (result.type) {
         case 'match':
-          out.printList([{ ...formatWatchEvent(result.event), elapsed: elapsed() }])
+          out.printList([{ ...formatWatchEvent(result.event), folder: result.folder, elapsed: elapsed() }])
           break
         case 'timeout':
           out.error(`Timed out after ${elapsed()} waiting for a matching email`)
